@@ -15,6 +15,7 @@
   - [Number functions](#number-functions)
   - [Object functions](#object-functions)
   - [String functions](#string-functions)
+  - [Terminal utils](#terminal-utils)
   - [Websocket utils](#websocket-utils)
 - [Broadway](#broadway-utils)
 - Doctrine
@@ -1041,6 +1042,34 @@ StringType::words('R.O.L.A.N.D. - TB303'); // ['R.O.L.A.N.D', 'TB303']
 ```php
 StringType::unword('Remove word from text', 'word'); // 'Remove from text'
 ```
+
+## Terminal utils
+
+`Terminal::CSI` contains the ANSI sequence introducer (`"\033["`).
+`Terminal::COLOR_*` provides numeric ANSI foreground color codes for the eight standard colors
+(`BLACK`, `RED`, `GREEN`, `YELLOW`, `BLUE`, `MAGENTA`, `CYAN`, `WHITE`).
+`Terminal::COLOR_DEFAULT` contains code `39` for the terminal's default foreground color.
+
+### Wraps text in an ANSI foreground color and applies SGR attributes
+
+Pass any SGR attributes as additional arguments after `$bright`. The method appends the ANSI reset sequence (`"\033[0m"`) using `SGR_RESET`.
+
+```php
+Terminal::colorize('Error', Terminal::COLOR_RED); // "\033[31mError\033[0m"
+Terminal::colorize('Error', Terminal::COLOR_RED, bright: true); // "\033[91mError\033[0m"
+Terminal::colorize('Error', Terminal::COLOR_RED, true, Terminal::SGR_BOLD, Terminal::SGR_ITALIC);
+// "\033[1;3;91mError\033[0m"
+```
+
+| Effect | Attributes |
+| --- | --- |
+| Intensity | `SGR_BOLD`, `SGR_FAINT` |
+| Italic | `SGR_ITALIC` |
+| Underline | `SGR_UNDERLINE` |
+| Blink | `SGR_BLINK`, `SGR_RAPID_BLINK` |
+| Inverse | `SGR_INVERSE` |
+| Conceal | `SGR_CONCEAL` |
+| Strikethrough | `SGR_STRIKETHROUGH` |
 
 ## Websocket utils
 
