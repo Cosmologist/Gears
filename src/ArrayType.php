@@ -14,6 +14,24 @@ use Traversable;
 class ArrayType
 {
     /**
+     * Assert that the array contains all the required keys
+     *
+     * @param  array        $array        The array to check
+     * @param  string[]     $requiredKeys The keys that must be present
+     * @param  string       $subject      Name used in the exception message
+     *
+     * @throws ArrayException If any required key is missing
+     */
+    public static function assertAllKeysPresent(array $array, array $requiredKeys, string $subject = 'Array'): void
+    {
+        $missing = array_diff($requiredKeys, array_keys($array));
+
+        if ($missing !== []) {
+            throw ArrayException::missingKeys($missing, $subject);
+        }
+    }
+
+    /**
      * Returns the real index if the passed index is negative or returns the original passed index
      */
     private static function getRealIndex(string|int $index, Countable|array $array): int|string
