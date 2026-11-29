@@ -8,6 +8,30 @@ use NumberFormatter;
 class NumberType
 {
     /**
+     * Assert that the value is within the given range
+     *
+     * @throws NumberException If the value is out of range
+     */
+    public static function assertInRange(int $value, int $min, int $max): void
+    {
+        if ($value < $min || $value > $max) {
+            throw NumberException::outOfRange($value, $min, $max);
+        }
+    }
+
+    /**
+     * Assert that the value is an unsigned byte (an integer in the 0..255 range)
+     *
+     * @throws NumberException If the value is not an integer in the 0..255 range
+     */
+    public static function assertUnsignedByte(mixed $value, string $subject = 'Value'): void
+    {
+        if (!is_int($value) || $value < 0 || $value > 255) {
+            throw NumberException::notUnsignedByte($value, $subject);
+        }
+    }
+
+    /**
      * Parse a float or integer value from the argument.
      *
      * @see NumberType::parseFloat()
