@@ -4,14 +4,10 @@ namespace Cosmologist\Gears;
 
 use Cosmologist\Gears\File\Exception\DirectoryCreateException;
 use Cosmologist\Gears\File\Exception\FileException;
-use Cosmologist\Gears\File\Exception\FileNotOpenedException;
 use Cosmologist\Gears\File\Exception\LinkDepthExceededException;
 use Cosmologist\Gears\File\Exception\MagicLinuxLinksUnsupportedException;
 use Cosmologist\Gears\File\Exception\OpenFileException;
 use Cosmologist\Gears\File\Exception\ReadLinkException;
-use Cosmologist\Gears\File\Exception\ReadModeRequiredException;
-use Cosmologist\Gears\File\Exception\WriteFileException;
-use Cosmologist\Gears\File\Exception\WriteModeRequiredException;
 
 use FilesystemIterator;
 use Symfony\Component\PropertyInfo\Extractor\PhpDocExtractor;
@@ -33,35 +29,30 @@ final class File
     /**
      * Lock file handle resource
      *
-     * Used by lock() and unlock() methods to track the lock state.
+     * Used by advisoryLock() and advisoryUnlock() to track the lock.
      *
      * @var resource|null
      */
     private $lockHandle = null;
-
-    /**
-     * File stream used by fwrite() and fwriteln(), closed when this object is destroyed
-     *
-     * @var resource|null
-     */
-    private $handle = null;
 
     public function __construct(private(set) readonly string $path)
     {
     }
 
     /**
-     * Prevent cloning because it would share the stored file descriptors between objects.
-     * Closing a descriptor in one object would invalidate it in the other.
+     * Prevent clones from sharing the same advisory lock handle.
      */
     private function __clone(): void
     {
     }
 
+    /**
+     * Close the advisory lock handle and release any lock held by this object
+     */
     public function __destruct()
     {
-        if (is_resource($this->handle)) {
-            fclose($this->handle);
+        if (is_resource($this->lockHandle)) {
+            fclose($this->lockHandle);
         }
     }
 
@@ -161,58 +152,23 @@ final class File
     }
 
     /**
-     * Check if the file is a directory
-     *
-     * Once fwrite() opens the stream, checks that handle instead of looking up the path again.
+     * Check whether the path points to a directory
      *
      * @return bool True if the target is a directory, false otherwise
      */
     public function isDirectory(): bool
     {
-        if (is_resource($this->handle)) {
-            $stat = fstat($this->handle);
-
-            return $stat !== false && ($stat['mode'] & 0170000) === 0040000;
-        }
-
         return is_dir($this->path);
     }
 
     /**
-     * Check if the target is a regular file
-     *
-     * Once fwrite() opens the stream, checks that handle instead of looking up the path again.
+     * Check whether the path points to a regular file
      *
      * @return bool True if the target is a regular file, false otherwise
      */
     public function isFile(): bool
     {
-        if (is_resource($this->handle)) {
-            $stat = fstat($this->handle);
-
-            return $stat !== false && ($stat['mode'] & 0170000) === 0100000;
-        }
-
         return is_file($this->path);
-    }
-
-    /**
-     * Check whether the stored stream is a terminal, opening the path in ab mode if needed
-     *
-     * Keeps the opened stream for subsequent operations. An open handle is checked without a path lookup.
-     *
-     * Opening a missing path may create a regular file, just as native fopen('ab') does.
-     *
-     * @throws OpenFileException If the path cannot be opened for writing
-     * @throws FileException If symbolic link validation fails before opening
-     */
-    public function isTerminal(): bool
-    {
-        if (!is_resource($this->handle)) {
-            $this->fopen();
-        }
-
-        return stream_isatty($this->handle);
     }
 
     /**
@@ -394,14 +350,12 @@ final class File
     }
 
     /**
-     * Open and store the file stream using the native fopen() modes and options
+     * Open a file stream using native fopen() modes and options
      *
-     * Used internally by fwrite() and isTerminal(). Defaults to append-binary mode.
-     * Preserves native mode and wrapper behavior.
-     * Validates symbolic link targets through resolve() before opening the stream.
-     * The stream is closed when this object is destroyed; parent directories are not created.
+     * Validates the symbolic link chain before opening. The mode and stream wrapper determine
+     * whether the path must exist. The caller is responsible for closing the returned stream.
      *
-     * @param  string         $mode            The native fopen() mode, ab by default
+     * @param  string         $mode            The native fopen() mode
      * @param  bool           $useIncludePath  Whether to search for the file in include_path
      * @param  resource|null  $context         A stream context created with stream_context_create()
      *
@@ -412,7 +366,7 @@ final class File
      * @throws LinkDepthExceededException If link resolution exceeds its depth limit
      * @throws ReadLinkException If a link cannot be read
      */
-    private function fopen(string $mode = 'ab', bool $useIncludePath = false, mixed $context = null)
+    public function fopen(string $mode, bool $useIncludePath = false, mixed $context = null): mixed
     {
         /* Validate the link chain before opening the stream. Linux /proc/.../fd entries are
         magic links: kernel references to already opened objects. For a pipe, readlink()
@@ -430,13 +384,25 @@ final class File
          */
         $this->resolve();
 
-        $handle = @fopen($this->path, $mode, $useIncludePath, $context);
+        $resource = @fopen($this->path, $mode, $useIncludePath, $context);
 
-        if ($handle === false) {
+        if ($resource === false) {
             throw new OpenFileException($this->path, $mode);
         }
 
-        return $this->handle = $handle;
+        return $resource;
+    }
+
+    /**
+     * Alias for fopen()
+     *
+     * @param  resource|null  $context  A stream context created with stream_context_create()
+     * @return resource The opened stream
+     * @see self::fopen()
+     */
+    public function stream(string $mode, bool $useIncludePath = false, mixed $context = null): mixed
+    {
+        return $this->fopen($mode, $useIncludePath, $context);
     }
 
     /**
@@ -491,144 +457,6 @@ final class File
         }
 
         return $path;
-    }
-
-    /**
-     * Assert that the stored file handle is an open stream
-     *
-     * @throws FileNotOpenedException If the handle is missing, closed, or is not a stream
-     */
-    private function assertFileWasOpened(): void
-    {
-        if (!is_resource($this->handle) || get_resource_type($this->handle) !== 'stream') {
-            throw new FileNotOpenedException($this);
-        }
-    }
-
-    /**
-     * Return the current mode of the stored open stream without caching it
-     *
-     * @throws FileNotOpenedException If the file stream is not open
-     */
-    private function fmode(): string
-    {
-        $this->assertFileWasOpened();
-
-        return stream_get_meta_data($this->handle)['mode'];
-    }
-
-    /**
-     * Check whether the stored open stream permits writing
-     *
-     * @throws FileNotOpenedException If the file stream is not open
-     */
-    private function fwritable(): bool
-    {
-        // Modes w, a, x and c allow writing; + also makes a read mode writable.
-        return strpbrk($this->fmode(), 'waxc+') !== false;
-    }
-
-    /**
-     * Assert that the stored open stream permits writing
-     *
-     * @throws FileNotOpenedException If the file stream is not open
-     * @throws WriteModeRequiredException If its mode does not permit writing
-     */
-    private function assertFwritable(): void
-    {
-        if (!$this->fwritable()) {
-            throw new WriteModeRequiredException($this);
-        }
-    }
-
-    /**
-     * Check whether the stored open stream permits reading
-     *
-     * @throws FileNotOpenedException If the file stream is not open
-     */
-    private function freadable(): bool
-    {
-        // r permits reading; + also makes w/a/x/c modes readable.
-        return strpbrk($this->fmode(), 'r+') !== false;
-    }
-
-    /**
-     * Assert that the stored open stream permits reading
-     *
-     * @throws FileNotOpenedException If the file stream is not open
-     * @throws ReadModeRequiredException If its mode does not permit reading
-     */
-    private function assertFreadable(): void
-    {
-        if (!$this->freadable()) {
-            throw new ReadModeRequiredException($this);
-        }
-    }
-
-    /**
-     * Write all data through the file stream, opening it in append-binary mode if needed
-     *
-     * Opens the file in ab mode if the stored handle is missing or closed; parent directories are not created.
-     * Validates the open handle with assertFwritable(), preserving its mode and position.
-     * Continues after partial writes until the entire string is written; does not add a newline.
-     * An empty string returns zero without opening or writing to the file.
-     * Throws WriteFileException on failure or zero progress instead of returning false or zero.
-     * Bytes already written are not rolled back.
-     *
-     * @param  string  $data  The bytes to write
-     *
-     * @return int The number of bytes written, equal to strlen($data)
-     *
-     * @throws OpenFileException If the file cannot be opened
-     * @throws FileException If symbolic link validation fails before opening
-     * @throws WriteModeRequiredException If the stored handle is not writable
-     * @throws WriteFileException If writing fails or makes no progress
-     */
-    public function fwrite(string $data): int
-    {
-        if ($data === '') {
-            return 0;
-        }
-
-        if (!is_resource($this->handle)) {
-            $this->fopen();
-        }
-
-        $this->assertFwritable();
-
-        // Native fwrite() may write only part of the data; continue while progress is made.
-        $offset = 0;
-        $length = strlen($data);
-
-        while ($offset < $length) {
-            $written = @fwrite($this->handle, substr($data, $offset));
-
-            if ($written === false || $written === 0) {
-                throw new WriteFileException($this->path, $offset, $length);
-            }
-
-            $offset += $written;
-        }
-
-        return $offset;
-    }
-
-    /**
-     * Write a string followed by PHP_EOL
-     *
-     * Delegates to fwrite($data . PHP_EOL), including automatic opening and partial-write handling.
-     * Returns no value. An empty string still writes the line ending.
-     *
-     * @param  string  $data  The bytes to write before the line ending
-     *
-     * @throws OpenFileException If the file cannot be opened
-     * @throws FileException If symbolic link validation fails before opening
-     * @throws WriteModeRequiredException If the stored handle is not writable
-     * @throws WriteFileException If writing fails or makes no progress
-     */
-    public function fwriteln(string $data): void
-    {
-        $this->fwrite($data.PHP_EOL);
     }
 
     /**

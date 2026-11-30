@@ -14,6 +14,7 @@
   - [Network functions](#network-functions)
   - [Number functions](#number-functions)
   - [Object functions](#object-functions)
+  - [Stream object](#stream-object)
   - [String functions](#string-functions)
   - [Terminal utils](#terminal-utils)
   - [Websocket utils](#websocket-utils)
@@ -317,27 +318,29 @@ ClassType::enumCase(FooEnum::class, 'bar');
 ```
 
 ## File object
-File object-oriented implementation
 
-Instances cannot be cloned because they store file descriptors: a clone would share them with the original object.
-The stream used for writing is closed when the object is destroyed. `fopen()` is an internal helper.
-The internal stream helpers inspect the stored descriptor without opening it or checking the filesystem path:
+`File` represents a filesystem path and manages any advisory lock acquired through it.
 
-- `assertFileWasOpened()` requires an open stream; a missing, closed, or non-stream handle throws `FileNotOpenedException`.
-- `fmode()` returns its actual current mode through `stream_get_meta_data()` without caching it.
-- `freadable()` returns whether the mode permits reading (`r` or `+`).
-- `fwritable()` returns whether the mode permits writing (`w`, `a`, `x`, `c`, or `+`).
-- `assertFreadable()` and `assertFwritable()` throw `ReadModeRequiredException` or `WriteModeRequiredException` only when the corresponding predicate returns false.
+### Open a file stream using native fopen() modes and options
 
-The predicates and mode assertions also throw `FileNotOpenedException` when the stream is not open.
-These helpers are private. The three handle-state exceptions (`FileNotOpenedException`,
-`ReadModeRequiredException`, and `WriteModeRequiredException`) accept a `File` object for its path
-in the error message; they do not keep a reference to it or reopen the stream.
-All three extend `FileException` and implement `FileExceptionInterface`.
-`fopen()` defaults to `ab`, preserves native modes, wrappers, and `include_path` behavior, and stores the resulting stream.
-Before native opening, `fopen()` calls `resolve()` to validate the symbolic link chain.
-If validation succeeds, the original path is passed to native `fopen()`; a native failure
-(including a missing file in `r`/`r+` mode) throws `OpenFileException`.
+`fopen(string $mode, bool $useIncludePath = false, mixed $context = null)` returns an open
+PHP stream resource. Close it with `fclose()` or hand it to `Stream` with
+`delegateClose: true`. The mode, wrapper, and include path options follow PHP's rules.
+If native opening fails, the method throws `OpenFileException`.
+`stream()` is an alias for `fopen()` with the same arguments.
+
+```php
+$file = new File('storage/events.log');
+$resource = $file->fopen('ab');
+try {
+    fwrite($resource, "ready\n");
+} finally {
+    fclose($resource);
+}
+```
+
+Before opening, `fopen()` validates the symbolic link chain with `resolve()`.
+The original path is then passed to native `fopen()`.
 
 Resolving a symbolic link whose target starts with `pipe:` throws
 `MagicLinuxLinksUnsupportedException`, which extends `FileException`.
@@ -362,53 +365,16 @@ It resolves relative targets against the link's directory and permits missing fi
 It follows successive link targets rather than inspecting every parent directory component.
 It throws `LinkDepthExceededException` when the link limit is exceeded (including cycles), or
 `ReadLinkException` if reading a link fails. Both extend `FileException`.
-All three resolver exceptions propagate unchanged through `fopen()`, `fwrite()`, `fwriteln()`, and `isTerminal()`.
-
-### Write all data through the file stream, opening it in append-binary mode if needed
-`fwrite(string $data): int` opens the file in `ab` mode when its handle is missing or closed;
-parent directories are not created. It then validates the descriptor with `assertFwritable()`.
-Reuses an open writable handle with its existing mode and file position, even if its path was removed or replaced.
-Continues after partial writes until the entire string is written and returns the number of bytes written.
-Does not add a newline. An empty string returns `0` without opening or writing to the file.
-Throws `OpenFileException` if opening fails, `WriteModeRequiredException` if the stored handle is not writable,
-or `WriteFileException` if writing fails or makes no progress. All these exceptions extend `FileException`.
-Write errors report the number of bytes already written; those bytes are not rolled back.
-Path-based methods such as `get()` and `put()` do not use this stream.
-```php
-$file = new File('storage/events.log');
-$bytes = $file->fwrite('Controller ');
-$file->fwrite('connected');
-```
-
-### Write a string followed by PHP_EOL
-`fwriteln(string $data): void` delegates to `fwrite($data . PHP_EOL)`.
-Uses the same automatic opening and partial-write handling; returns no value.
-An empty string still writes the line ending.
-Throws `OpenFileException`, `WriteModeRequiredException`, or `WriteFileException` under the same conditions as `fwrite()`.
-```php
-$file = new File('storage/events.log');
-$file->fwriteln('Controller connected');
-```
-
-### Check whether the file stream is a terminal
-`isTerminal(): bool` calls `stream_isatty()` on an open handle without checking the path again.
-Without an open handle, it opens the path in `ab` mode (`OpenFileException` on failure) and keeps
-the stream for subsequent operations. This may create a missing file; parent directories are not created.
-Opening requires write permission. Already open read-only streams can be inspected without reopening;
-already open `php://` streams and files whose paths were removed or replaced remain usable.
-```php
-$file = new File('/dev/stderr');
-$file->isTerminal();
-```
+All three resolver exceptions propagate through `fopen()` and through methods that call it.
 
 ### Check if the target is a regular file or directory
+
+Both methods inspect the current path.
+
 ```php
 $file->isFile(); // true for a regular file
 $file->isDirectory(); // true for a directory
 ```
-
-Once `fwrite()` opens the stream, these methods inspect its handle with `fstat()` instead of looking up the path again.
-Without an open stream, they check the path.
 
 ### Check if the file or directory is writable
 ```php
@@ -828,6 +794,45 @@ Returns the result of `__toString` or null if the method is not defined.
 PHP default behavior: if the method is not defined, an error (`Object of class X could not be converted to string`) is triggered.
 ```php
 ObjectType::toClassName($objectOrClass): string;
+```
+
+## Stream object
+
+### Wrap or open a PHP stream
+
+`new Stream($resource, bool $delegateClose = false)` wraps an open stream at its current
+position. `Stream::isStream($resource)` checks whether a value is an open PHP stream resource.
+The constructor and `Stream::assertStream($resource)` throw `InvalidStreamResourceException`
+if the check fails.
+
+`Stream::fromFile($file, $mode)` and `Stream::fromPath($path, $mode)` open a resource through
+`File::fopen()` and take ownership by default. Calling `close()` or destroying the wrapper
+closes an owned resource. With `delegateClose: false`, the wrapper releases its reference
+and the resource remains open as long as another reference exists.
+
+### Check the stream and write to it
+
+- `isOpened()` checks whether the resource is still open. Calling `close()` again is safe.
+  If closing the stream fails, `close()` throws `CannotCloseStreamException`.
+  Any `Throwable` raised by `fclose()` is available through `getPrevious()`.
+- `isWritable()` checks the stream's opening mode. `isTerminal()` checks whether it is
+  attached to a terminal. `assertWritable()` and `assertTerminal()` throw `StreamException`
+  when an open stream fails the corresponding check.
+- `write(string $data): void` requires a writable stream and writes all bytes at the
+  current position. On a write failure or zero progress, `WriteStreamException` reports
+  how many bytes were written. Those bytes remain in the stream.
+- On a closed stream, `isWritable()`, `isTerminal()`, `assertOpened()`, `assertWritable()`,
+  `assertTerminal()`, and `write()` throw `StreamClosedException`.
+
+```php
+use Cosmologist\Gears\File;
+use Cosmologist\Gears\Stream;
+
+$file = new File('storage/events.log');
+$stream = Stream::fromFile($file, 'ab');
+$stream->write('Controller ');
+$stream->write('connected' . PHP_EOL);
+$stream->close();
 ```
 
 ## String functions

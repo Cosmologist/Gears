@@ -167,7 +167,7 @@ class FileMagicLinksTest extends TestCase
 
         try {
             $this->expectException(LinkDepthExceededException::class);
-            (new \ReflectionMethod(File::class, 'fopen'))->invoke(new File($target), 'wb');
+            new File($target)->fopen('wb');
         } finally {
             $this->assertSame('keep', file_get_contents($path));
         }
@@ -190,7 +190,9 @@ foreach (array_slice($argv, 2, -1) as $source) {
     require_once $source;
 }
 try {
-    (new \Cosmologist\Gears\File($argv[array_key_last($argv)]))->fwrite("probe\n");
+    $stream = \Cosmologist\Gears\Stream::fromPath($argv[array_key_last($argv)], 'ab');
+    $stream->write("probe\n");
+    $stream->close();
     echo json_encode(['exception' => null]);
 } catch (\Cosmologist\Gears\File\Exception\FileException $exception) {
     echo json_encode([

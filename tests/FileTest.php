@@ -17,126 +17,51 @@ class FileTest extends TestCase
         clone $file;
     }
 
-    public function testFailedCloneDoesNotCloseOriginalStream()
+    public function testDestroyingFileReleasesAdvisoryLock(): void
     {
-        $path = tempnam(sys_get_temp_dir(), 'gears-clone-');
+        $path = tempnam(sys_get_temp_dir(), 'gears-lock-');
         $file = new File($path);
+        $handle = fopen($path, 'c+b');
 
         try {
-            $file->fwrite('original');
+            $file->advisoryLock();
+            $this->assertFalse(flock($handle, LOCK_EX | LOCK_NB));
+            unset($file);
 
-            try {
-                clone $file;
-                $this->fail('Expected cloning to be forbidden');
-            } catch (\Error $exception) {
-                $this->assertStringContainsString('__clone', $exception->getMessage());
-            }
-
-            $file->fwrite(':continued');
-            $this->assertSame('original:continued', file_get_contents($path));
+            $this->assertTrue(flock($handle, LOCK_EX | LOCK_NB));
         } finally {
             unset($file);
+            fclose($handle);
             unlink($path);
         }
     }
 
-    public function testFileTypeChecksUseOpenedStreamOnEveryCall()
+    public function testFileTypeChecksUsePathEvenWithAnOpenStream()
     {
-        stream_wrapper_register('gears-file-test', FileTestStreamWrapper::class);
-        FileTestStreamWrapper::$statCalls = 0;
-        FileTestStreamWrapper::$mode = 0100644;
-
-        try {
-            $file = new File('gears-file-test://data');
-            $file->fwrite('contents');
-
-            for ($i = 0; $i < 3; ++$i) {
-                $this->assertTrue($file->isFile());
-                $this->assertFalse($file->isDirectory());
-            }
-
-            $this->assertSame(6, FileTestStreamWrapper::$statCalls);
-        } finally {
-            unset($file);
-            stream_wrapper_unregister('gears-file-test');
-        }
-    }
-
-    public function testIsFileChecksOpenedFileAfterPathReplacement()
-    {
-        if (PHP_OS_FAMILY === 'Windows') {
-            $this->markTestSkipped('Replacing an open file requires POSIX file semantics');
-        }
-
-        $path = tempnam(sys_get_temp_dir(), 'gears-fwrite-');
+        $path = sys_get_temp_dir() . '/gears-file-type-' . bin2hex(random_bytes(8));
         $file = new File($path);
+        file_put_contents($path, 'original');
+        $handle = $file->fopen('rb');
 
         try {
-            $file->fwrite('original');
+            $this->assertFalse($file->isDirectory());
+            $this->assertTrue($file->isFile());
+
             rename($path, $path . '.original');
             mkdir($path);
             clearstatcache(true, $path);
 
-            $this->assertTrue($file->isFile());
-            $this->assertFalse($file->isDirectory());
-            $file->fwrite(':modified');
-            $this->assertSame('original:modified', file_get_contents($path . '.original'));
-
-            $replacement = new File($path);
-            $this->assertFalse($replacement->isFile());
-            $this->assertTrue($replacement->isDirectory());
+            $this->assertTrue($file->isDirectory());
+            $this->assertFalse($file->isFile());
+            $this->assertSame('original', stream_get_contents($handle));
         } finally {
-            unset($file);
+            fclose($handle);
             if (is_dir($path)) {
                 rmdir($path);
-            } else {
-                unlink($path);
             }
             if (is_file($path . '.original')) {
                 unlink($path . '.original');
             }
-        }
-    }
-
-    public function testFileTypeChecksUsePathWhenNoStreamIsOpen()
-    {
-        $path = sys_get_temp_dir() . '/gears-file-type-' . bin2hex(random_bytes(8));
-        $file = new File($path);
-        mkdir($path);
-
-        try {
-            $this->assertTrue($file->isDirectory());
-            $this->assertFalse($file->isFile());
-
-            rmdir($path);
-            file_put_contents($path, 'replacement');
-            clearstatcache(true, $path);
-
-            $this->assertFalse($file->isDirectory());
-            $this->assertTrue($file->isFile());
-        } finally {
-            if (is_dir($path)) {
-                rmdir($path);
-            } else {
-                unlink($path);
-            }
-        }
-    }
-
-    public function testFileTypeChecksReturnFalseForUnknownStreamType()
-    {
-        stream_wrapper_register('gears-file-test', FileTestStreamWrapper::class);
-        FileTestStreamWrapper::$mode = 0;
-
-        try {
-            $file = new File('gears-file-test://data');
-            $file->fwrite('contents');
-
-            $this->assertFalse($file->isFile());
-            $this->assertFalse($file->isDirectory());
-        } finally {
-            unset($file);
-            stream_wrapper_unregister('gears-file-test');
         }
     }
 
@@ -178,41 +103,5 @@ class FileTest extends TestCase
         $this->expectExceptionMessage($path);
 
         (new File($path))->chmod(0600);
-    }
-}
-
-class FileTestStreamWrapper
-{
-    public $context;
-
-    public static int $mode = 0100644;
-
-    public static int $statCalls = 0;
-
-    public function stream_open($path, $mode, $options, &$openedPath): bool
-    {
-        return true;
-    }
-
-    public function stream_eof(): bool
-    {
-        return false;
-    }
-
-    public function stream_write(string $data): int
-    {
-        return strlen($data);
-    }
-
-    public function stream_stat(): array
-    {
-        ++self::$statCalls;
-
-        return ['mode' => self::$mode];
-    }
-
-    public function url_stat($path, $flags): array
-    {
-        throw new \RuntimeException('Opened streams must not be checked by path');
     }
 }
