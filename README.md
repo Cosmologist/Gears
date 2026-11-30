@@ -318,10 +318,11 @@ ClassType::enumCase(FooEnum::class, 'bar');
 ```
 
 ## File object
+File object-oriented implementation
 
-`File` represents a filesystem path and manages any advisory lock acquired through it.
-
-### Open a file stream using native fopen() modes and options
+Instances cannot be cloned because they store file descriptors: a clone would share them with the original object.
+The stream used for writing is closed when the object is destroyed. `fopen()` is an internal helper.
+The internal stream helpers inspect the stored descriptor without opening it or checking the filesystem path:
 
 `fopen(string $mode, bool $useIncludePath = false, mixed $context = null)` returns an open
 PHP stream resource. Close it with `fclose()` or hand it to `Stream` with
@@ -329,18 +330,15 @@ PHP stream resource. Close it with `fclose()` or hand it to `Stream` with
 If native opening fails, the method throws `OpenFileException`.
 `stream()` is an alias for `fopen()` with the same arguments.
 
-```php
-$file = new File('storage/events.log');
-$resource = $file->fopen('ab');
-try {
-    fwrite($resource, "ready\n");
-} finally {
-    fclose($resource);
-}
-```
-
-Before opening, `fopen()` validates the symbolic link chain with `resolve()`.
-The original path is then passed to native `fopen()`.
+The predicates and mode assertions also throw `FileNotOpenedException` when the stream is not open.
+These helpers are private. The three handle-state exceptions (`FileNotOpenedException`,
+`ReadModeRequiredException`, and `WriteModeRequiredException`) accept a `File` object for its path
+in the error message; they do not keep a reference to it or reopen the stream.
+All three extend `FileException` and implement `FileExceptionInterface`.
+`fopen()` defaults to `ab`, preserves native modes, wrappers, and `include_path` behavior, and stores the resulting stream.
+Before native opening, `fopen()` calls `resolve()` to validate the symbolic link chain.
+If validation succeeds, the original path is passed to native `fopen()`; a native failure
+(including a missing file in `r`/`r+` mode) throws `OpenFileException`.
 
 Resolving a symbolic link whose target starts with `pipe:` throws
 `MagicLinuxLinksUnsupportedException`, which extends `FileException`.
@@ -1674,3 +1672,11 @@ The hybrid UUID identifier follows this structure:
                             defined and returned by the method IdentifierUuidHybridAbstract::suffix().
 
 This technique is made possible by leveraging the _UUID v8_ (_custom UUID_) specification.
+
+## Regexp functions
+
+### Throw an exception if the last regular expression operation failed
+
+```php
+Regexp::throwOnError();
+```
