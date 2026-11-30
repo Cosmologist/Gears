@@ -1055,6 +1055,26 @@ StringType::unword('Remove word from text', 'word'); // 'Remove from text'
 (`BLACK`, `RED`, `GREEN`, `YELLOW`, `BLUE`, `MAGENTA`, `CYAN`, `WHITE`).
 `Terminal::COLOR_DEFAULT` contains code `39` for the terminal's default foreground color.
 
+### Build a CSI sequence
+
+Pass the command's final byte, an optional list of numeric parameters or a string of encoded parameter bytes, and any intermediate bytes. Numeric parameters are joined with `;`.
+
+```php
+Terminal::csi('H');                // "\033[H"
+Terminal::csi('H', [3, 10]);       // "\033[3;10H"
+Terminal::csi('h', '?25');         // "\033[?25h"
+Terminal::csi('q', [2], ' ');      // "\033[2 q"
+```
+
+### Clear the terminal screen and move the cursor home
+
+The terminal's scrollback is preserved. The method returns immediately for non-terminal streams or when `TERM=dumb`.
+`Terminal::isDumb()` checks the `TERM` environment variable. A closed stream or a failed terminal write raises a `StreamException`.
+
+```php
+Terminal::reset(new Stream(STDOUT));
+```
+
 ### Wraps text in an ANSI foreground color and applies SGR attributes
 
 Pass any SGR attributes as additional arguments after `$bright`. The method appends the ANSI reset sequence (`"\033[0m"`) using `SGR_RESET`.
@@ -1075,6 +1095,16 @@ Terminal::colorize('Error', Terminal::COLOR_RED, true, Terminal::SGR_BOLD, Termi
 | Inverse | `SGR_INVERSE` |
 | Conceal | `SGR_CONCEAL` |
 | Strikethrough | `SGR_STRIKETHROUGH` |
+
+### Apply ANSI colors to JSON tokens
+
+Pass a PHP array or JSON text. Arrays are encoded with unescaped Unicode and preserved float fractions. Encoding failures raise `JsonException`. JSON text retains its spelling and whitespace.
+
+Set `spaceAfterComma` to `true` to insert missing spaces after comma separators. The option defaults to `false`.
+
+```php
+Terminal::colorizeJson('{"values":[1,2]}', spaceAfterComma: true);
+```
 
 ## Websocket utils
 
