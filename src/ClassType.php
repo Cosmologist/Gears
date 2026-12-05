@@ -3,12 +3,37 @@
 namespace Cosmologist\Gears;
 
 use ReflectionClass;
+use ReflectionException;
 
 /**
  * Collection of commonly used methods for working with classes
  */
 class ClassType
 {
+    /**
+     * Assert that the name denotes a concrete class.
+     *
+     * @throws ClassTypeException|ReflectionException
+     */
+    public static function assertConcreteClass(string $class): void
+    {
+        if (!self::isConcrete($class)) {
+            throw new ClassTypeException("Expected a concrete class: $class");
+        }
+    }
+
+    /**
+     * Check whether the name denotes a concrete class.
+     *
+     * @throws ReflectionException
+     */
+    public static function isConcrete(string $class): bool
+    {
+        $reflection = new ReflectionClass($class);
+
+        return !$reflection->isInterface() && !$reflection->isAbstract() && !$reflection->isTrait();
+    }
+
     /**
      * Get the class or an object class short name.
      */

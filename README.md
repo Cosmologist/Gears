@@ -267,6 +267,12 @@ ClassType::short(Foo\Bar::class); // "Bar"
 ClassType::short(new Foo\Bar()); // "Bar"
 ```
 
+### Check whether a class is concrete
+
+`ClassType::isConcrete($class)` returns `true` for concrete classes and `false` for abstract classes, interfaces, and traits.
+`ClassType::assertConcreteClass($class)` throws `ClassTypeException` when the check returns `false`.
+Both methods throw `ReflectionException` for unknown class names.
+
 ### Get the class and the parent classes
 ```php
 namespace Foo;
