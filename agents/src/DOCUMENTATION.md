@@ -1,0 +1,5 @@
+## Specifications and Documentation
+
+- **Complex / Evolving Tools**: If a tool implies future development and changes, use the "Task Documentation" approach. Create a `docs/tasks/` folder inside the tool's directory and store individual task descriptions there (e.g., `TASK-1.md`, `TASK-2-feature.md`). This preserves the history of requirements.
+- **One-off / Simple Tools**: If a tool is a simple script or unlikely to require significant future changes, a single `SPEC.md` file in the tool's root directory is sufficient.
+- **Determinism & Reproducibility**: Tasks and specifications must be written comprehensively so that any agent or model can reproduce the exact same implementation. Explicitly define the technical stack, architecture decisions, libraries, and logic constraints within the specification to avoid leaving critical implementation details to the agent's discretion.
