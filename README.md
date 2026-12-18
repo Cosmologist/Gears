@@ -859,6 +859,15 @@ StringType::assertNoNullBytes('');
 StringType::assertNoNullBytes("Foo\0Bar"); // throws StringException
 ```
 
+### Assert that the string contains none of the given characters
+The character list must be non-empty. Characters are checked individually, including multibyte characters.
+Throws `StringException` if any forbidden character is present.
+```php
+StringType::assertNotContains('boiler-1', '/+#');
+StringType::assertNotContains('boiler/1', '/+#'); // throws StringException
+StringType::assertNotContains('', '#');
+```
+
 ### Determine if a given string contains a given substring
 ```php
 StringType::contains('Foo', 'Bar'); // false

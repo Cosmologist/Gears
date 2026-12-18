@@ -36,6 +36,20 @@ class StringType
     }
 
     /**
+     * Assert that the string contains none of the given characters
+     * @throws StringException If a forbidden character is found or the character list is empty
+     */
+    public static function assertNotContains(string $string, string $characters): void
+    {
+        self::assertNonEmpty($characters);
+        foreach (mb_str_split($characters) as $character) {
+            if (self::contains($string, $character)) {
+                throw new StringException('The string must not contain character ' . var_export($character, true));
+            }
+        }
+    }
+
+    /**
      * Determine if a given string contains a given substring.
      *
      * @param string $haystack
