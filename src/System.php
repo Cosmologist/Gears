@@ -8,8 +8,13 @@ namespace Cosmologist\Gears;
 class System
 {
     /** Return the environment variable's value or $default if it is unset. */
-    public static function getenv(string $key, mixed $default = null): mixed
+    public static function getEnv(string $key, mixed $default = null): mixed
     {
         return (false === $value = getenv($key)) ? $default : $value;
+    }
+
+    public static function hasOption(string $name, array $args): bool
+    {
+        return array_key_exists($name, $args);
     }
 }
