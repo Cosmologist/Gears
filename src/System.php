@@ -13,8 +13,22 @@ class System
         return (false === $value = getenv($key)) ? $default : $value;
     }
 
-    public static function hasOption(string $name, array $args): bool
+    public static function hasOption(string|null $nameLong, string|null $nameShort = null): bool
     {
-        return array_key_exists($name, $args);
+        foreach ([$nameLong, $nameShort] as $name) {
+            $name = trim($name, "- \t\n\r\0\x0B");
+
+            foreach ($_SERVER['argv'] as $argIndex => $arg) {
+                if ($argIndex === 0) {
+                    continue;
+                }
+
+                if (preg_match('/(?:^|\s)-{1,2}[a-zA-Z0-9_-]+(?=\s|=|$)/s', $name)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 }
